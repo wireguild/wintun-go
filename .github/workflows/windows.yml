@@ -1,0 +1,33 @@
+name: Windows
+on:
+  push:
+    branches: [master, feature/windows-wintun]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race ./...
+      - name: Fetch and verify Wintun 0.14.1
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wintun.zip
+          if ((Get-FileHash wintun.zip -Algorithm SHA256).Hash -ne '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51') {
+            throw 'Unexpected Wintun archive checksum'
+          }
+          Expand-Archive wintun.zip -DestinationPath vendor-dll
+          Copy-Item vendor-dll/wintun/bin/amd64/wintun.dll .
+      - name: Test with official DLL next to test executable
+        run: |
+          go test -c -tags=wintun_integration -o wintun.test.exe .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./wintun.test.exe -test.v -test.timeout=2m
