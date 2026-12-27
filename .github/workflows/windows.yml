@@ -30,4 +30,4 @@ jobs:
         run: |
           go test -c -tags=wintun_integration -o wintun.test.exe .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./wintun.test.exe -test.v -test.timeout=2m
+          ./wintun.test.exe '-test.v' '-test.timeout=2m'

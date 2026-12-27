@@ -37,5 +37,5 @@ the matching official DLL beside the test executable and run in PowerShell:
 
 ```powershell
 go test -c -tags=wintun_integration -o wintun.test.exe .
-.\wintun.test.exe -test.v -test.timeout=2m
+.\wintun.test.exe '-test.v' '-test.timeout=2m'
 ```
