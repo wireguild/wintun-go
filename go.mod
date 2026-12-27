@@ -1,5 +1,5 @@
-module golang.zx2c4.com/wintun
+module github.com/wireguild/wintun-go
 
-go 1.17
+go 1.26.0
 
-require golang.org/x/sys v0.0.0-20211103235746-7861aae1554b
+require golang.org/x/sys v0.51.0
