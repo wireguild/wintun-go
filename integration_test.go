@@ -64,3 +64,33 @@ func TestWintunLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// An unsent reservation keeps the consumer from advancing the ring.
+// Two maximum-sized packets plus Wintun headers cannot fit in 128 KiB.
+func TestWintunFullRing(t *testing.T) {
+	a, err := CreateAdapter(fmt.Sprintf("WGRing%d", os.Getpid()), "Wintun", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	s, err := a.StartSession(RingCapacityMin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.End()
+	packet, err := s.AllocateSendPacket(PacketSizeMax)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(packet)
+	packet[0], packet[6], packet[7] = 0x60, 59, 1
+	extra, err := s.AllocateSendPacket(PacketSizeMax)
+	s.SendPacket(packet)
+	if err == nil {
+		clear(extra)
+		s.SendPacket(extra)
+	}
+	if err != windows.ERROR_BUFFER_OVERFLOW {
+		t.Fatalf("expected full ring, got %v", err)
+	}
+}
