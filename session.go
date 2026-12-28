@@ -9,6 +9,7 @@ package wintun
 
 import (
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -140,14 +141,21 @@ func (e *InvalidPacketSizeError) PacketSize() uint32 { return e.Size }
 
 func (e *InvalidPacketSizeError) Unwrap() error { return windows.ERROR_INVALID_DATA }
 
+// A native callback may grow the calling goroutine stack. Keep the output
+// word off that stack, with a separate slot for each concurrent call.
+var receiveSizes = sync.Pool{New: func() any { return new(uint32) }}
+
 // ReceivePacket borrows a packet. Call ReleaseReceivePacket exactly once on success.
 // On error, no packet needs releasing. See InvalidPacketSizeError.
 func (s Session) ReceivePacket() ([]byte, error) {
 	if !s.acquire() {
 		return nil, windows.ERROR_INVALID_HANDLE
 	}
-	var size uint32
-	addr, _, errno := syscall.Syscall(procWintunReceivePacket.Addr(), 2, s.handle, uintptr(unsafe.Pointer(&size)), 0)
+	out := receiveSizes.Get().(*uint32)
+	*out = 0
+	addr, _, errno := syscall.Syscall(procWintunReceivePacket.Addr(), 2, s.handle, uintptr(unsafe.Pointer(out)), 0)
+	size := *out
+	receiveSizes.Put(out)
 	return s.finishReceive(addr, size, errno)
 }
 
