@@ -8,6 +8,7 @@
 package wintun
 
 import (
+	"fmt"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -123,23 +124,45 @@ func (s Session) ReadWaitEvent() windows.Handle {
 	return windows.Handle(r0)
 }
 
+// InvalidPacketSizeError means Wintun returned a packet with an invalid
+// length. ReceivePacket has already released it. A native ERROR_INVALID_DATA
+// is returned unchanged and does not indicate a consumed packet.
+type InvalidPacketSizeError struct {
+	Size uint32
+}
+
+func (e *InvalidPacketSizeError) Error() string {
+	return fmt.Sprintf("wintun: invalid received packet size %d (expected 1..%d)", e.Size, PacketSizeMax)
+}
+
+// PacketSize returns the length reported by Wintun.
+func (e *InvalidPacketSizeError) PacketSize() uint32 { return e.Size }
+
+func (e *InvalidPacketSizeError) Unwrap() error { return windows.ERROR_INVALID_DATA }
+
 // ReceivePacket borrows a packet. Call ReleaseReceivePacket exactly once on success.
+// On error, no packet needs releasing. See InvalidPacketSizeError.
 func (s Session) ReceivePacket() ([]byte, error) {
 	if !s.acquire() {
 		return nil, windows.ERROR_INVALID_HANDLE
 	}
 	var size uint32
-	r0, _, e1 := syscall.Syscall(procWintunReceivePacket.Addr(), 2, s.handle, uintptr(unsafe.Pointer(&size)), 0)
-	if r0 == 0 {
+	addr, _, errno := syscall.Syscall(procWintunReceivePacket.Addr(), 2, s.handle, uintptr(unsafe.Pointer(&size)), 0)
+	return s.finishReceive(addr, size, errno)
+}
+
+// finishReceive transfers the call reference to the packet on success.
+func (s Session) finishReceive(addr uintptr, size uint32, errno syscall.Errno) ([]byte, error) {
+	if addr == 0 {
 		s.release()
-		return nil, e1
+		return nil, errno
 	}
 	if size == 0 || size > PacketSizeMax {
-		syscall.Syscall(procWintunReleaseReceivePacket.Addr(), 2, s.handle, r0, 0)
+		syscall.Syscall(procWintunReleaseReceivePacket.Addr(), 2, s.handle, addr, 0)
 		s.release()
-		return nil, windows.ERROR_INVALID_DATA
+		return nil, &InvalidPacketSizeError{Size: size}
 	}
-	return unsafe.Slice((*byte)(unsafe.Pointer(r0)), size), nil
+	return unsafe.Slice((*byte)(unsafe.Pointer(addr)), size), nil
 }
 
 // ReleaseReceivePacket returns an unmodified slice from this session's ReceivePacket.
